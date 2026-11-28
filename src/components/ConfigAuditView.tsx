@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Calendar, Clock, History, Plus, Settings, Tag } from "lucide-react";
+import { EmployeeDirectorySection } from "./EmployeeDirectorySection";
 
 export function ConfigAuditView() {
   const [config, setConfig] = useState<Record<string, unknown> | null>(null);
@@ -37,6 +38,19 @@ export function ConfigAuditView() {
     await loadAll();
   }
 
+  async function toggleCategory(cat: Record<string, unknown>) {
+    await fetch("/api/config", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        entity: "category",
+        id: cat.id,
+        is_active: !cat.is_active,
+      }),
+    });
+    await loadAll();
+  }
+
   async function toggleRule(rule: Record<string, unknown>) {
     await fetch("/api/config", {
       method: "PATCH",
@@ -65,6 +79,8 @@ export function ConfigAuditView() {
   const holidays = (config.holidays || []) as Array<Record<string, unknown>>;
   const categories = (config.categories || []) as Array<Record<string, unknown>>;
   const rules = (config.notificationRules || []) as Array<Record<string, unknown>>;
+  const employees = (config.employees || []) as Array<Record<string, unknown>>;
+  const departments = (config.departments || []) as Array<{ id: string; name: string }>;
 
   return (
     <div className="space-y-6">
@@ -79,6 +95,13 @@ export function ConfigAuditView() {
           HR/Admin and System Administrators can update shifts, deadlines, grace periods, holidays, activity categories, and notification rules without a software release.
         </p>
       </div>
+
+      <EmployeeDirectorySection
+        employees={employees}
+        departments={departments}
+        shifts={shifts as Array<{ id: string; name: string }>}
+        onCreated={loadAll}
+      />
 
       {/* Shifts & Deadlines */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -196,9 +219,19 @@ export function ConfigAuditView() {
           </div>
           <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
             {categories.map((c) => (
-              <span key={String(c.id)} className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+              <button
+                key={String(c.id)}
+                type="button"
+                onClick={() => toggleCategory(c)}
+                title="Click to toggle active/inactive"
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  c.is_active
+                    ? "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                    : "bg-slate-100 text-slate-400 line-through hover:bg-slate-200"
+                }`}
+              >
                 {String(c.name)}
-              </span>
+              </button>
             ))}
           </div>
           <form

@@ -1,7 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import { hashPassword } from "./security/password.ts";
 
 let dbInstance: DatabaseSync | null = null;
 
@@ -237,39 +236,50 @@ function initSchema(db: DatabaseSync): void {
   }
 }
 
-function formatDateOffset(daysOffset: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+function seedHolidays2026(db: DatabaseSync): void {
+  const holCount = db.prepare("SELECT COUNT(*) as cnt FROM holidays").get() as { cnt: number };
+  if (holCount.cnt > 0) return;
+
+  const holidays2026: Array<[string, string, string]> = [
+    ["hol_2026_01", "2026-01-01", "New Year's Day (General)"],
+    ["hol_2026_02", "2026-01-14", "Makar Sankranti (General)"],
+    ["hol_2026_03", "2026-01-26", "Republic Day (General)"],
+    ["hol_2026_04", "2026-03-03", "Holika Dahana (General)"],
+    ["hol_2026_05", "2026-03-04", "Holi (General)"],
+    ["hol_2026_06", "2026-05-01", "Maharashtra Day / Labour Day (General)"],
+    ["hol_2026_07", "2026-08-15", "Independence Day (General)"],
+    ["hol_2026_08", "2026-08-28", "Raksha Bandhan (General)"],
+    ["hol_2026_09", "2026-10-02", "Gandhi Jayanti (General)"],
+    ["hol_2026_10", "2026-10-19", "Navratri (General)"],
+    ["hol_2026_11", "2026-10-20", "Dussehra (General)"],
+    ["hol_2026_12", "2026-11-06", "Diwali (General)"],
+    ["hol_2026_13", "2026-11-07", "Diwali (General)"],
+    ["hol_2026_14", "2026-12-25", "Christmas (General)"],
+  ];
+
+  const insertHol = db.prepare(
+    "INSERT OR IGNORE INTO holidays (id, date, name, department_id, is_active) VALUES (?, ?, ?, NULL, 1)"
+  );
+  for (const [id, date, name] of holidays2026) {
+    insertHol.run(id, date, name);
+  }
 }
 
 function seedDatabase(db: DatabaseSync): void {
+  seedHolidays2026(db);
+
   const countRow = db.prepare("SELECT COUNT(*) as cnt FROM departments").get() as { cnt: number };
-  if (countRow.cnt > 0) {
-    // Ensure any seeded employees without password_hash get default demo password
-    const missingPwd = db
-      .prepare("SELECT id FROM employees WHERE password_hash IS NULL")
-      .all() as Array<{ id: string }>;
-    if (missingPwd.length > 0) {
-      const defaultHash = hashPassword("WorkPulse@2026");
-      const stmt = db.prepare("UPDATE employees SET password_hash = ? WHERE id = ?");
-      for (const row of missingPwd) stmt.run(defaultHash, row.id);
-    }
-    return;
-  }
+  if (countRow.cnt > 0) return;
 
-  // Departments
+  // Reference Departments (no pre-populated employees or activity data)
   const insertDept = db.prepare("INSERT INTO departments (id, name, head_name) VALUES (?, ?, ?)");
-  insertDept.run("dept_eng", "Engineering", "Aarav Mehta");
-  insertDept.run("dept_cs", "Customer Success & Deployments", "Priya Nair");
-  insertDept.run("dept_sales", "Enterprise Sales", "Rohan Kulkarni");
-  insertDept.run("dept_hr", "People Operations & HR", "Neha Sharma");
-  insertDept.run("dept_exec", "Executive Leadership", "Vikramaditya Rao");
+  insertDept.run("dept_eng", "Engineering", "TBD");
+  insertDept.run("dept_cs", "Customer Success & Deployments", "TBD");
+  insertDept.run("dept_sales", "Enterprise Sales", "TBD");
+  insertDept.run("dept_hr", "People Operations & HR", "TBD");
+  insertDept.run("dept_exec", "Executive Leadership", "TBD");
 
-  // Shifts
+  // Default Shift Templates
   const insertShift = db.prepare(`
     INSERT INTO shifts (
       id, name, start_time, end_time, timezone, working_days,
@@ -279,28 +289,8 @@ function seedDatabase(db: DatabaseSync): void {
   `);
   insertShift.run("shift_ist_day", "IST Day Shift (09:30 - 18:30)", "09:30", "18:30", "Asia/Kolkata", "[1,2,3,4,5]", 90, 30, 0, 180, 48);
   insertShift.run("shift_ist_late", "IST UK/EU Overlap (13:00 - 22:00)", "13:00", "22:00", "Asia/Kolkata", "[1,2,3,4,5]", 90, 30, 0, 180, 48);
-  insertShift.run("shift_us_est", "US East Support (18:30 - 03:30 IST)", "09:00", "18:00", "America/New_York", "[1,2,3,4,5]", 90, 45, 15, 240, 72);
+  insertShift.run("shift_us_est", "US East Support (09:00 - 18:00 EST)", "09:00", "18:00", "America/New_York", "[1,2,3,4,5]", 90, 45, 15, 240, 72);
   insertShift.run("shift_weekend", "Weekend Support (Wed-Sun)", "10:00", "19:00", "Asia/Kolkata", "[0,3,4,5,6]", 120, 30, 0, 180, 48);
-
-  // Employees (5 roles + team members)
-  const insertEmp = db.prepare(`
-    INSERT INTO employees (
-      id, employee_code, name, email, entra_oid, role, department_id, manager_id,
-      shift_id, timezone, flexible_schedule, custom_start_time, custom_end_time, custom_working_days, status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertEmp.run("emp_ceo", "WP-001", "Vikramaditya Rao", "vikram.rao@workpulse.io", "oid-ceo-001", "ceo", "dept_exec", null, "shift_ist_day", "Asia/Kolkata", 1, null, null, null, "active");
-  insertEmp.run("emp_hr", "WP-002", "Neha Sharma", "neha.sharma@workpulse.io", "oid-hr-002", "hr_admin", "dept_hr", "emp_ceo", "shift_ist_day", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_sys", "WP-003", "Siddharth Iyer", "siddharth.iyer@workpulse.io", "oid-sys-003", "sys_admin", "dept_eng", "emp_ceo", "shift_ist_day", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_mgr_eng", "WP-004", "Aarav Mehta", "aarav.mehta@workpulse.io", "oid-mgr-004", "manager", "dept_eng", "emp_ceo", "shift_ist_day", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_mgr_cs", "WP-005", "Priya Nair", "priya.nair@workpulse.io", "oid-mgr-005", "manager", "dept_cs", "emp_ceo", "shift_ist_late", "Asia/Kolkata", 0, null, null, null, "active");
-
-  insertEmp.run("emp_dev_1", "WP-101", "Ananya Deshmukh", "ananya.d@workpulse.io", "oid-emp-101", "employee", "dept_eng", "emp_mgr_eng", "shift_ist_day", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_dev_2", "WP-102", "Kabir Verma", "kabir.v@workpulse.io", "oid-emp-102", "employee", "dept_eng", "emp_mgr_eng", "shift_ist_day", "Asia/Kolkata", 1, "10:30", "19:30", null, "active");
-  insertEmp.run("emp_cs_1", "WP-103", "Meera Krishnan", "meera.k@workpulse.io", "oid-emp-103", "employee", "dept_cs", "emp_mgr_cs", "shift_ist_late", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_cs_2", "WP-104", "Devansh Patel", "devansh.p@workpulse.io", "oid-emp-104", "employee", "dept_cs", "emp_mgr_cs", "shift_weekend", "Asia/Kolkata", 0, null, null, null, "active");
-  insertEmp.run("emp_sales_1", "WP-105", "Rohan Kulkarni", "rohan.k@workpulse.io", "oid-emp-105", "employee", "dept_sales", "emp_ceo", "shift_us_est", "America/New_York", 0, null, null, null, "active");
 
   // 17 Activity Categories
   const categories: Array<[string, string, string, number]> = [
@@ -339,20 +329,7 @@ function seedDatabase(db: DatabaseSync): void {
   const insertWs = db.prepare("INSERT INTO workday_statuses (id, code, label, suppresses_daily_log, requires_external_summary, is_active) VALUES (?, ?, ?, ?, ?, 1)");
   for (const s of statuses) insertWs.run(s[0], s[1], s[2], s[3], s[4]);
 
-  // Holidays
-  const insertHol = db.prepare("INSERT INTO holidays (id, date, name, department_id, is_active) VALUES (?, ?, ?, ?, 1)");
-  insertHol.run("hol_1", formatDateOffset(5), "Company Foundation Day", null);
-  insertHol.run("hol_2", "2026-12-25", "Christmas Day", null);
-
-  // Leave Requests (one approved, one pending)
-  const insertLeave = db.prepare(`
-    INSERT INTO leave_requests (id, employee_id, start_date, end_date, leave_type, approval_status, source, reason, approved_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertLeave.run("lv_1", "emp_cs_2", formatDateOffset(0), formatDateOffset(0), "Casual Leave", "pending", "hrms_sync", "Family appointment (Pending approval)", null);
-  insertLeave.run("lv_2", "emp_dev_2", formatDateOffset(-2), formatDateOffset(-2), "Sick Leave", "approved", "hrms_sync", "Medical rest", "emp_mgr_eng");
-
-  // Notification Rules
+  // Default Notification Rules
   const insertRule = db.prepare(`
     INSERT INTO notification_rules (id, rule_key, name, channel_primary, channel_backup, is_enabled, repeated_threshold_days, config_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -363,188 +340,4 @@ function seedDatabase(db: DatabaseSync): void {
   insertRule.run("rule_followup", "follow_up_reminder", "Pending Follow-up Reminder", "teams_dm", "outlook_email", 1, 3, JSON.stringify({}));
   insertRule.run("rule_escalation", "manager_escalation", "Repeated Non-Compliance Escalation", "teams_dm", "outlook_email", 1, 3, JSON.stringify({ escalateToManager: true, escalateToHR: true }));
   insertRule.run("rule_external", "external_summary", "External Activity Summary Reminder", "teams_dm", "outlook_email", 1, 3, JSON.stringify({}));
-
-  // Historical & Today Daily Logs
-  const today = formatDateOffset(0);
-  const yesterday = formatDateOffset(-1);
-  const twoDaysAgo = formatDateOffset(-2);
-  const threeDaysAgo = formatDateOffset(-3);
-
-  const insertLog = db.prepare(`
-    INSERT INTO daily_logs (
-      id, employee_id, log_date, workday_status_code, workday_status_state, submission_status,
-      work_completed, work_in_progress, pending_work, blockers, dependencies, follow_ups_summary,
-      tomorrows_priorities, submitted_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  // Ananya: Today draft, yesterday + 2 days ago + 3 days ago submitted
-  insertLog.run("log_ananya_0", "emp_dev_1", today, "regular", "declared", "draft",
-    "Completed OAuth token refresh middleware and API validation",
-    "Building compliance filter export endpoint",
-    "Unit tests for timezone edge cases",
-    "", "Waiting on QA staging DB credentials", "Share API spec with Meera", "Finish export endpoint tests", null);
-
-  insertLog.run("log_ananya_1", "emp_dev_1", yesterday, "regular", "verified", "submitted",
-    "Shipped schedule-aware deadline calculator and Shift Config UI",
-    "OAuth middleware refactor",
-    "Export CSV endpoint",
-    "", "", "Follow up with Aarav on Entra ID tenant secret", "Complete OAuth middleware", `${yesterday}T18:45:00+05:30`);
-
-  insertLog.run("log_ananya_2", "emp_dev_1", twoDaysAgo, "regular", "verified", "submitted",
-    "Database schema migration for activity categories and audit trail",
-    "Schedule calculator",
-    "Shift config validation",
-    "Staging Redis timeout during load test", "Infra team", "Verify Redis timeout fix", "Schedule calculator", `${twoDaysAgo}T18:30:00+05:30`);
-
-  insertLog.run("log_ananya_3", "emp_dev_1", threeDaysAgo, "regular", "verified", "submitted",
-    "Implemented Employee Portal summary cards",
-    "Audit trail middleware",
-    "Category filtering",
-    "", "", "", "Audit trail middleware", `${threeDaysAgo}T18:20:00+05:30`);
-
-  // Kabir: Today submitted, yesterday submitted, 2 days ago approved leave
-  insertLog.run("log_kabir_0", "emp_dev_2", today, "regular", "declared", "submitted",
-    "Optimized SQL query for weekly department aggregation",
-    "Dashboard chart responsiveness on mobile",
-    "Add pagination to historical logs",
-    "", "", "", "Mobile responsiveness polish", `${today}T17:10:00+05:30`);
-
-  insertLog.run("log_kabir_1", "emp_dev_2", yesterday, "regular", "verified", "submitted",
-    "Reviewed PRs for notification deduplication",
-    "Weekly aggregation query",
-    "Historical log pagination",
-    "", "", "", "Finish aggregation query", `${yesterday}T19:15:00+05:30`);
-
-  // Meera: Today customer visit (external work declared), yesterday deployment submitted
-  insertLog.run("log_meera_0", "emp_cs_1", today, "customer_visit", "approved", "draft",
-    "On-site kickoff with FinCore India for Q4 rollout",
-    "Collecting SSO configuration requirements",
-    "Post-visit detailed outcome summary",
-    "Customer IT firewall blocking port 443 outbound from test VM", "FinCore Network Team", "Send firewall allowlist doc to FinCore IT", "Follow up on firewall ticket", null);
-
-  insertLog.run("log_meera_1", "emp_cs_1", yesterday, "deployment_support", "verified", "submitted",
-    "Completed production v2.4 deployment for Apex Logistics",
-    "Post-deployment health monitoring",
-    "Sign-off email from Apex CTO",
-    "", "", "Confirm 24h stability metrics with Apex", "On-site visit at FinCore", `${yesterday}T21:50:00+05:30`);
-
-  // Rohan: Business travel yesterday (submitted)
-  insertLog.run("log_rohan_1", "emp_sales_1", yesterday, "business_travel", "approved", "submitted",
-    "Attended SaaS Enterprise Summit in Bengaluru & met 4 prospect CIOs",
-    "Drafting follow-up proposals",
-    "Send pricing deck to Horizon Health",
-    "", "", "Schedule technical demo with Horizon Health", "Follow-up calls", `${yesterday}T18:10:00-05:00`);
-
-  // Activity Entries
-  const insertEntry = db.prepare(`
-    INSERT INTO activity_entries (
-      id, daily_log_id, employee_id, log_date, category_id, category_name, title, description,
-      customer_project_event, start_time, end_time, duration_minutes, status, deliverable_outcome,
-      follow_up_required, follow_up_details, follow_up_status, attachment_link, meeting_type,
-      participants_team, external_type, external_metadata, external_declared_in_advance, external_summary_completed
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertEntry.run("act_1", "log_ananya_0", "emp_dev_1", today, "cat_dev", "Development",
-    "OAuth Token Refresh & Session Guard", "Implemented sliding session refresh and role check helpers.",
-    "WorkPulse Core", "09:45", "13:00", 195, "Completed", "Merged PR #142",
-    0, "", "open", "https://github.com/workpulse/core/pull/142", "", "", null, null, 0, 1);
-
-  insertEntry.run("act_2", "log_ananya_0", "emp_dev_1", today, "cat_int_mtg", "Internal Meetings",
-    "Engineering Daily Stand-up", "Synced on sprint blockers and deployment timeline.",
-    "WorkPulse Core", "14:00", "14:30", 30, "Completed", "Aligned on release cut-off",
-    1, "Share API spec with Meera before 5 PM", "open", "", "Stand-up", "Backend & CS Teams", null, null, 0, 1);
-
-  insertEntry.run("act_3", "log_ananya_1", "emp_dev_1", yesterday, "cat_dev", "Development",
-    "Schedule-Aware Deadline Engine", "Built shift window & grace period calculator with Asia/Kolkata timezone support.",
-    "WorkPulse Core", "10:00", "16:30", 390, "Completed", "All 12 unit tests passing",
-    1, "Follow up with Aarav on Entra ID tenant secret", "open", "", "", "", null, null, 0, 1);
-
-  insertEntry.run("act_4", "log_kabir_0", "emp_dev_2", today, "cat_dev", "Development",
-    "Weekly Aggregation Query Optimization", "Indexed log_date and department_id lookups.",
-    "WorkPulse Analytics", "10:30", "14:00", 210, "Completed", "Query latency reduced from 420ms to 38ms",
-    0, "", "open", "", "", "", null, null, 0, 1);
-
-  insertEntry.run("act_5", "log_meera_0", "emp_cs_1", today, "cat_site", "Customer Site Visit",
-    "FinCore India On-Site Rollout Kickoff", "On-site architecture & SSO onboarding workshop at FinCore BKC office.",
-    "FinCore India", "13:30", "17:30", 240, "In Progress", "SSO checklist signed off; firewall ticket raised",
-    1, "Send firewall allowlist doc to FinCore IT", "open", "", "Customer Workshop", "FinCore IT & CS",
-    "customer_visit", JSON.stringify({ customer_site: "FinCore India - Mumbai BKC", purpose: "Q4 Rollout Kickoff" }), 1, 0);
-
-  insertEntry.run("act_6", "log_meera_1", "emp_cs_1", yesterday, "cat_deploy", "Deployment",
-    "Apex Logistics Production v2.4 Deployment", "Executed zero-downtime upgrade and verified telemetry.",
-    "Apex Logistics", "18:00", "21:30", 210, "Completed", "Production healthy, 0 rollbacks",
-    1, "Confirm 24h stability metrics with Apex", "open", "", "", "",
-    "deployment", JSON.stringify({ customer_site: "Apex Logistics Prod", deployment_activity: "v2.4 Release" }), 1, 1);
-
-  insertEntry.run("act_7", "log_rohan_1", "emp_sales_1", yesterday, "cat_travel", "Business Travel",
-    "SaaS Enterprise Summit Bengaluru", "Met 4 enterprise prospects and delivered WorkPulse live walkthrough.",
-    "SaaS Enterprise Summit", "09:00", "17:30", 510, "Completed", "2 qualified enterprise POCs",
-    1, "Schedule technical demo with Horizon Health", "open", "", "Customer Meetings", "4 Prospect CIOs",
-    "travel", JSON.stringify({ destination: "Bengaluru", travel_dates: `${yesterday}`, purpose: "Enterprise Summit & Prospect Meetings" }), 1, 1);
-
-  // Flags & Flag History
-  const insertFlag = db.prepare(`
-    INSERT INTO flags (
-      id, employee_id, flag_date, flag_type, reason, severity, status,
-      notification_status, employee_response, manager_follow_up, resolution_note
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  insertFlag.run("flg_1", "emp_cs_2", yesterday, "daily_log_missing",
-    "Daily Work Log not submitted within shift window + grace period (Weekend Support shift).",
-    "high", "notified", "Teams DM + Outlook sent", "", "", "");
-
-  insertFlag.run("flg_2", "emp_cs_2", twoDaysAgo, "repeated_non_compliance",
-    "2nd consecutive missing Daily Work Log without approved leave.",
-    "high", "escalated", "Escalated to Priya Nair", "Was handling urgent weekend ticket; will backfill today.", "Discussed in 1:1, awaiting backfill.", "");
-
-  insertFlag.run("flg_3", "emp_meera_0", today, "missing_external_summary",
-    "Customer Site Visit declared for FinCore India; detailed outcome summary pending within 48h window.",
-    "medium", "open", "Pending reminder", "", "", "");
-
-  insertFlag.run("flg_4", "emp_ananya_1", yesterday, "pending_follow_up",
-    "Open follow-up item: Follow up with Aarav on Entra ID tenant secret.",
-    "low", "acknowledged", "Teams DM sent", "Pinged Aarav on Teams; waiting on Azure portal access.", "", "");
-
-  const insertFlagHist = db.prepare(`
-    INSERT INTO flag_history (id, flag_id, actor_id, actor_name, action, from_status, to_status, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertFlagHist.run("fh_1", "flg_1", "system", "WorkPulse Automation", "flag_created", null, "open", "Auto-detected missing log after shift grace period.");
-  insertFlagHist.run("fh_2", "flg_1", "system", "WorkPulse Automation", "notification_sent", "open", "notified", "Sent Teams DM and Outlook backup.");
-  insertFlagHist.run("fh_3", "flg_2", "system", "WorkPulse Automation", "escalated", "notified", "escalated", "Escalated to Reporting Manager Priya Nair.");
-
-  // Notifications
-  const insertNotif = db.prepare(`
-    INSERT INTO notifications (
-      id, recipient_id, recipient_name, recipient_email, notification_type, channel,
-      subject, message, delivery_status, failure_reason, related_flag_id, dedup_key
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertNotif.run("notif_1", "emp_cs_2", "Devansh Patel", "devansh.p@workpulse.io", "missing_report", "teams_dm",
-    "Missing Daily Work Log", `Hi Devansh, your Daily Work Log for ${yesterday} is still pending. Please submit it when you can.`,
-    "sent", null, "flg_1", `missing_report:emp_cs_2:${yesterday}:teams_dm`);
-  insertNotif.run("notif_2", "emp_cs_2", "Devansh Patel", "devansh.p@workpulse.io", "missing_report", "outlook_email",
-    "WorkPulse Reminder: Missing Daily Work Log", `Your Daily Work Log for ${yesterday} has not been submitted.`,
-    "sent", null, "flg_1", `missing_report:emp_cs_2:${yesterday}:outlook_email`);
-  insertNotif.run("notif_3", "emp_mgr_cs", "Priya Nair", "priya.nair@workpulse.io", "manager_escalation", "teams_dm",
-    "Escalation: Repeated Missing Report", `Devansh Patel has repeated missing Daily Work Logs (${twoDaysAgo}, ${yesterday}).`,
-    "sent", null, "flg_2", `escalation:emp_cs_2:${twoDaysAgo}:teams_dm`);
-  insertNotif.run("notif_4", "emp_dev_1", "Ananya Deshmukh", "ananya.d@workpulse.io", "daily_reminder", "teams_dm",
-    "Daily Work Log Reminder", `Friendly reminder to submit your Daily Work Log for ${today} before 20:00 IST.`,
-    "sent", null, null, `daily_reminder:emp_dev_1:${today}:teams_dm`);
-
-  // Audit logs
-  const insertAudit = db.prepare(`
-    INSERT INTO audit_logs (id, entity_type, entity_id, actor_id, actor_name, action, changes_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  insertAudit.run("aud_1", "daily_log", "log_ananya_1", "emp_dev_1", "Ananya Deshmukh", "submitted",
-    JSON.stringify({ from: "draft", to: "submitted", log_date: yesterday }));
-  insertAudit.run("aud_2", "daily_log", "log_meera_1", "emp_cs_1", "Meera Krishnan", "submitted",
-    JSON.stringify({ from: "draft", to: "submitted", log_date: yesterday, workday_status: "deployment_support" }));
-  insertAudit.run("aud_3", "leave_request", "lv_2", "emp_mgr_eng", "Aarav Mehta", "approved",
-    JSON.stringify({ employee_id: "emp_dev_2", date: twoDaysAgo, status: "approved" }));
 }

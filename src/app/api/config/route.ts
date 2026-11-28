@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getCurrentUser, requireRole } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
+import { hashPassword } from "@/lib/security/password";
 
 export async function GET() {
   const actor = await getCurrentUser();
@@ -71,6 +72,77 @@ export async function POST(req: NextRequest) {
       action: "created_pending",
       changes: body,
     });
+    return NextResponse.json({ ok: true, id });
+  }
+
+  if (entity === "employee") {
+    if (!requireRole(actor, ["hr_admin", "ceo", "sys_admin"])) {
+      return NextResponse.json({ error: "Only HR/Admin, CEO, or System Admin can add employees" }, { status: 403 });
+    }
+    const name = String(body.name || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
+    const employeeCode = String(body.employee_code || "").trim();
+    const password = String(body.password || "WorkPulse@2026");
+
+    if (!name || !email || !email.includes("@") || !employeeCode) {
+      return NextResponse.json({ error: "Employee code, name, and valid email are required" }, { status: 400 });
+    }
+    if (password.length < 6) {
+      return NextResponse.json({ error: "Initial password must be at least 6 characters" }, { status: 400 });
+    }
+
+    const existing = db
+      .prepare("SELECT id FROM employees WHERE lower(email) = lower(?) OR employee_code = ?")
+      .get(email, employeeCode) as { id: string } | undefined;
+    if (existing) {
+      return NextResponse.json({ error: "An employee with this email or code already exists" }, { status: 409 });
+    }
+
+    const allowedRoles = ["employee", "manager", "hr_admin", "ceo", "sys_admin"];
+    const role = allowedRoles.includes(String(body.role)) ? String(body.role) : "employee";
+    const id = `emp_${crypto.randomUUID().slice(0, 8)}`;
+
+    db.prepare(
+      `INSERT INTO employees (
+        id, employee_code, name, email, password_hash, role,
+        department_id, manager_id, shift_id, timezone, flexible_schedule, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`
+    ).run(
+      id,
+      employeeCode,
+      name,
+      email,
+      hashPassword(password),
+      role,
+      String(body.department_id || "dept_eng"),
+      body.manager_id ? String(body.manager_id) : null,
+      String(body.shift_id || "shift_ist_day"),
+      String(body.timezone || "Asia/Kolkata"),
+      body.flexible_schedule ? 1 : 0
+    );
+
+    recordAudit({
+      entityType: "employee",
+      entityId: id,
+      actorId: actor.id,
+      actorName: actor.name,
+      action: "employee_created",
+      changes: { employee_code: employeeCode, name, email, role, department_id: body.department_id },
+    });
+    return NextResponse.json({ ok: true, id });
+  }
+
+  if (entity === "department") {
+    if (!requireRole(actor, ["hr_admin", "ceo", "sys_admin"])) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    const id = `dept_${crypto.randomUUID().slice(0, 6)}`;
+    db.prepare("INSERT INTO departments (id, name, head_name) VALUES (?, ?, ?)").run(
+      id,
+      String(body.name || "").trim(),
+      String(body.head_name || "TBD").trim()
+    );
+    recordAudit({ entityType: "config", entityId: id, actorId: actor.id, actorName: actor.name, action: "department_created", changes: body });
     return NextResponse.json({ ok: true, id });
   }
 
@@ -176,6 +248,14 @@ export async function PATCH(req: NextRequest) {
       String(body.id)
     );
     recordAudit({ entityType: "config", entityId: String(body.id), actorId: actor.id, actorName: actor.name, action: "employee_schedule_updated", changes: body });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (entity === "category") {
+    db.prepare(
+      `UPDATE activity_categories SET is_active = ?, name = COALESCE(?, name) WHERE id = ?`
+    ).run(body.is_active ? 1 : 0, body.name ? String(body.name) : null, String(body.id));
+    recordAudit({ entityType: "config", entityId: String(body.id), actorId: actor.id, actorName: actor.name, action: "category_updated", changes: body });
     return NextResponse.json({ ok: true });
   }
 

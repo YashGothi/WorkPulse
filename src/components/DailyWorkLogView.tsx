@@ -481,10 +481,10 @@ export function DailyWorkLogView({
                       Attachment / Link (Optional)
                     </label>
                     <input
-                      type="url"
+                      type="text"
                       value={entry.attachment_link}
                       onChange={(e) => updateEntry(idx, { attachment_link: e.target.value })}
-                      placeholder="https://..."
+                      placeholder="https://... or Ticket / PR ID"
                       className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                     />
                   </div>

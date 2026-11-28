@@ -285,7 +285,6 @@ export function AuthView({ departments, ssoAccounts, onAuthenticated }: AuthView
                 >
                   Forgot password?
                 </button>
-                <span className="text-slate-400">Demo pwd: WorkPulse@2026</span>
               </div>
 
               <button
@@ -312,25 +311,33 @@ export function AuthView({ departments, ssoAccounts, onAuthenticated }: AuthView
                 <ShieldCheck className="h-4 w-4 text-indigo-600" />
                 <span>Sign in with Corporate SSO Identity</span>
               </div>
-              <select
-                value={selectedSsoId}
-                onChange={(e) => setSelectedSsoId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
-              >
-                {ssoAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} — {ROLE_LABELS[acc.role] || acc.role} ({acc.email})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={busy || !selectedSsoId}
-                onClick={() => handleSsoSignIn(selectedSsoId)}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-              >
-                Continue with Microsoft Entra SSO
-              </button>
+              {ssoAccounts.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No accounts provisioned yet. Use <strong>Sign Up</strong> above to create the first HR/Admin or Executive account.
+                </p>
+              ) : (
+                <>
+                  <select
+                    value={selectedSsoId}
+                    onChange={(e) => setSelectedSsoId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
+                  >
+                    {ssoAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} — {ROLE_LABELS[acc.role] || acc.role} ({acc.email})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy || !selectedSsoId}
+                    onClick={() => handleSsoSignIn(selectedSsoId)}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Continue with Microsoft Entra SSO
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}

@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Users,
 } from "lucide-react";
+import { EmployeeDirectorySection } from "./EmployeeDirectorySection";
 
 interface DashboardProps {
   mode: "manager" | "hr_admin" | "ceo";
@@ -29,8 +30,9 @@ export function DashboardsView({ mode, onInspectEmployee }: DashboardProps) {
   const [configMeta, setConfigMeta] = useState<{
     departments: Array<{ id: string; name: string }>;
     shifts: Array<{ id: string; name: string }>;
+    employees: Array<Record<string, unknown>>;
     leaveRequests: Array<Record<string, unknown>>;
-  }>({ departments: [], shifts: [], leaveRequests: [] });
+  }>({ departments: [], shifts: [], employees: [], leaveRequests: [] });
 
   async function loadAll() {
     const qs = new URLSearchParams({
@@ -56,6 +58,7 @@ export function DashboardsView({ mode, onInspectEmployee }: DashboardProps) {
     setConfigMeta({
       departments: cfgJson.departments || [],
       shifts: cfgJson.shifts || [],
+      employees: cfgJson.employees || [],
       leaveRequests: cfgJson.leaveRequests || [],
     });
   }
@@ -462,6 +465,14 @@ export function DashboardsView({ mode, onInspectEmployee }: DashboardProps) {
             ))}
           </div>
         </div>
+      )}
+      {(mode === "hr_admin" || mode === "ceo") && (
+        <EmployeeDirectorySection
+          employees={configMeta.employees}
+          departments={configMeta.departments}
+          shifts={configMeta.shifts}
+          onCreated={loadAll}
+        />
       )}
     </div>
   );
